@@ -47,7 +47,11 @@ if (!isset($class)) {
     }
 }
 
-$context = isset($_GET['context']) ? $_GET['context'] : 'control_center';
+$context = isset($_GET['context']) && is_string($_GET['context']) ? $_GET['context'] : 'control_center';
+if ($context !== 'project' && (!defined('SUPER_USER') || !SUPER_USER)) {
+    redirect(APP_PATH_WEBROOT_PARENT);
+    exit;
+}
 
 $form = new $class($entity);
 $form->render($context);

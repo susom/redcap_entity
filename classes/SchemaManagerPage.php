@@ -28,7 +28,7 @@ class SchemaManagerPage extends Page {
         $statuses = $factory->getValidStatuses(true);
 
         $rows = [];
-        $form = RCView::hidden(['name' => 'operation']) . RCView::hidden(['name' => 'entity_type']);
+        $form = RCView::hidden(['name' => 'operation']) . RCView::hidden(['name' => 'entity_type']) . $this->getCsrfTokenInput();
         echo RCView::form(['id' => 'entity_type_table_operation', 'method' => 'post'], $form);
 
         foreach ($factory->getEntityTypes('all') as $type => $info) {
@@ -160,18 +160,5 @@ class SchemaManagerPage extends Page {
     protected function loadTemplate($template, $vars = []) {
         extract($vars);
         include dirname(__DIR__) . '/templates/' . $template . '.php';
-    }
-
-    protected function checkCsrfToken() {
-        /* REDCap core considers External Module pages exempt from usual CSRF checks
-         * See: checkCsrfToken in Classes/System.php
-         */
-        if (!empty($_REQUEST['redcap_csrf_token'])) {
-            // below function call is void but calls exit on failure
-            \System::forceCsrfTokenCheck($_REQUEST['redcap_csrf_token']);
-            return true;
-        }
-
-        return false;
     }
 }

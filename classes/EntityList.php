@@ -122,6 +122,25 @@ class EntityList extends Page {
         parent::render($context, $title, $icon);
     }
 
+    protected function checkPermissions($context) {
+        $is_super_user = defined('SUPER_USER') && SUPER_USER;
+
+        if (
+            $context !== 'project' ||
+            !defined('PROJECT_ID') ||
+            empty($this->entityTypeInfo['special_keys']['project'])
+        ) {
+            return $is_super_user;
+        }
+
+        if ($is_super_user) {
+            return true;
+        }
+
+        global $user_rights;
+        return !empty($user_rights['design']);
+    }
+
     protected function renderPageBody() {
         $this->processBulkOperations();
 
@@ -353,10 +372,10 @@ class EntityList extends Page {
                     ],
                 ],
             ]);
-
-            $form = RCView::hidden(['name' => '__operation']);
-            echo RCView::form(['id' => 'redcap-entity-bulk-form', 'method' => 'post'], $form);
         }
+
+        $form = RCView::hidden(['name' => '__operation']) . $this->getCsrfTokenInput();
+        echo RCView::form(['id' => 'redcap-entity-bulk-form', 'method' => 'post'], $form);
 
         echo RCView::div(['class' => 'redcap-entity-bulk-btns'], $btns);
     }
@@ -529,7 +548,7 @@ class EntityList extends Page {
                     }
 
                     // TODO: check access to add link.
-                    $row[$key] = RCView::a(['href' => APP_PATH_WEBROOT . 'index.php?pid=' . $row[$key], 'target' => '_blank'], '(' . $data[$key] . ') ' . $project->app_title);
+                    $row[$key] = RCView::a(['href' => APP_PATH_WEBROOT . 'index.php?pid=' . $row[$key], 'target' => '_blank'], '(' . $data[$key] . ') ' . REDCap::escapeHtml($project->app_title));
                     break;
 
                 case 'user':
@@ -661,7 +680,7 @@ class EntityList extends Page {
             $field = empty($info['sql_field']) ? $key : $info['sql_field'];
             $value = trim($_GET['_' . $key]);
 
-            if ($info['type'] = 'text' && empty($info['choices']) && empty($info['choices_callback'])) {
+            if ($info['type'] == 'text' && empty($info['choices']) && empty($info['choices_callback'])) {
                 $op = 'LIKE';
                 $value = '%' . $value . '%';
             }
@@ -696,13 +715,50 @@ class EntityList extends Page {
             return;
         }
 
-        $op = $_POST['__operation'];
-
-        if (!isset($this->bulkOperations[$op])) {
+        if (!$this->checkCsrfToken()) {
+            if (!headers_sent()) {
+                http_response_code(403);
+            }
+            StatusMessageQueue::enqueue('Invalid or missing CSRF token.', 'error');
             return;
         }
 
-        if (!$entities = $this->entityFactory->loadInstances($this->entityTypeKey, $_POST['entities'])) {
+        $op = $_POST['__operation'];
+
+        if (!is_string($op) || !isset($this->bulkOperations[$op]) || !is_array($_POST['entities'])) {
+            return;
+        }
+
+        $entity_ids = array_values(array_filter(array_map('intval', $_POST['entities']), function($id) {
+            return $id > 0;
+        }));
+        if (empty($entity_ids)) {
+            return;
+        }
+
+        if (!$entities = $this->entityFactory->loadInstances($this->entityTypeKey, $entity_ids)) {
+            return;
+        }
+
+        $is_super_user = defined('SUPER_USER') && SUPER_USER;
+        $project_key = !empty($this->entityTypeInfo['special_keys']['project']) ? $this->entityTypeInfo['special_keys']['project'] : null;
+
+        if ($project_key && defined('PROJECT_ID')) {
+            $allowed_entities = [];
+            foreach ($entities as $id => $entity) {
+                $data = $entity->getData();
+                if (array_key_exists($project_key, $data) && $data[$project_key] !== null && $data[$project_key] !== '' && (int) $data[$project_key] === (int) PROJECT_ID) {
+                    $allowed_entities[$id] = $entity;
+                }
+            }
+            $entities = $allowed_entities;
+        } elseif (!$is_super_user) {
+            StatusMessageQueue::enqueue('Access denied.', 'error');
+            return;
+        }
+
+        if (empty($entities)) {
+            StatusMessageQueue::enqueue('No authorized entities selected.', 'error');
             return;
         }
 

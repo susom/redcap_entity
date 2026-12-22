@@ -18,6 +18,7 @@ class EntityForm extends Page {
     protected $type;
     protected $errors = [];
     protected $formUrl;
+    protected $context;
 
     function __construct(Entity $entity) {
         $this->entity = $entity;
@@ -83,6 +84,7 @@ class EntityForm extends Page {
             'projectReferenceUrl' => ExternalModules::getUrl(REDCAP_ENTITY_PREFIX,  'manager/ajax/entity_project_list.php')
         ];
 
+        $this->context = $context;
         parent::render($context, $title, $icon);
     }
 
@@ -90,9 +92,19 @@ class EntityForm extends Page {
         $this->buildFieldsInfo();
 
         if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-            $data = $_POST;
-            $this->submit($data);
-            StatusMessageQueue::clear();
+            if (!$this->checkCsrfToken()) {
+                if (!headers_sent()) {
+                    http_response_code(403);
+                }
+                StatusMessageQueue::enqueue('Invalid or missing CSRF token.', 'error');
+                StatusMessageQueue::clear();
+                $data = $this->entity->getData();
+            }
+            else {
+                $data = $_POST;
+                $this->submit($data);
+                StatusMessageQueue::clear();
+            }
         }
         else {
             $data = $this->entity->getData();
@@ -107,10 +119,12 @@ class EntityForm extends Page {
         }
 
         $output = $this->buildFormElements($this->entity, $this->entityTypeInfo, $data);
+        $output .= $this->getCsrfTokenInput();
 
         $buttons = '';
-        if (isset($_GET['__return_url'])) {
-            $buttons .= RCView::a(['class' => 'btn btn-default', 'href' => REDCap::escapeHtml($_GET['__return_url'])], 'Return to list');
+        $return_url = isset($_GET['__return_url']) ? $this->getSafeReturnUrl($_GET['__return_url']) : null;
+        if ($return_url !== null) {
+            $buttons .= RCView::a(['class' => 'btn btn-default', 'href' => REDCap::escapeHtml($return_url)], 'Return to list');
         }
 
         $buttons .= RCView::button(['type' => 'submit', 'class' => 'btn btn-success'], REDCap::escapeHtml($this->getSubmitLabel()));
@@ -225,7 +239,7 @@ class EntityForm extends Page {
                     case 'radios':
                         foreach ($info['choices'] as $value => $label) {
                             $radio = RCView::radio(['class' => 'form-check-input', 'value' => $value, 'checked' => $data[$key] == $value] + $attrs);
-                            $radio .= RCView::label(['class' => 'form-check-label'], $label);
+                            $radio .= RCView::label(['class' => 'form-check-label'], REDCap::escapeHtml($label));
 
                             $row .= RCView::div(['class' => 'form-check'], $radio);
                         }
@@ -298,8 +312,9 @@ class EntityForm extends Page {
             else {
                 StatusMessageQueue::enqueue('The ' . $label . ' has been saved.');
 
-                if (isset($_GET['__return_url'])) {
-                    redirect($_GET['__return_url']);
+                $return_url = isset($_GET['__return_url']) ? $this->getSafeReturnUrl($_GET['__return_url']) : null;
+                if ($return_url !== null) {
+                    redirect($return_url);
                 }
 
                 $args = [
