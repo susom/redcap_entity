@@ -31,6 +31,26 @@ class EntityQuery {
     }
 
     function condition($expr, $value, $op = '=') {
+        $this->conditions[] = $this->_buildCondition($expr, $value, $op);
+        return $this;
+    }
+
+    function conditionGroup(array $conditions, $require_all = false) {
+        $parts = [];
+        foreach ($conditions as $condition) {
+            list($expr, $value, $op) = array_pad($condition, 3, '=');
+            $parts[] = $this->_buildCondition($expr, $value, $op);
+        }
+
+        if (!empty($parts)) {
+            $glue = $require_all ? ' AND ' : ' OR ';
+            $this->conditions[] = '(' . implode($glue, $parts) . ')';
+        }
+
+        return $this;
+    }
+
+    protected function _buildCondition($expr, $value, $op = '=') {
         $cond = $expr . ' ';
 
         if (is_array($value)) {
@@ -60,8 +80,7 @@ class EntityQuery {
             $cond .= $op . ' ' . $value;
         }
 
-        $this->conditions[] = $cond;
-        return $this;
+        return $cond;
     }
 
     function join($table, $alias, $expr, $type = 'INNER') {

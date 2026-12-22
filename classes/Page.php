@@ -15,11 +15,12 @@ abstract class Page {
 
     function render($context, $title, $icon) {
         if (
-            !in_array($context, $this->getValidContexts()) ||
-            ($context == 'project' && !defined('PROJECT_ID')) ||
+            !in_array($context, $this->getValidContexts(), true) ||
+            ($context === 'project' && !defined('PROJECT_ID')) ||
             !$this->checkPermissions($context)
         ) {
             redirect(APP_PATH_WEBROOT_PARENT);
+            return;
         }
 
         $title = RCView::img(['src' => APP_PATH_IMAGES . $icon . '.png']) . ' ' . REDCap::escapeHtml($title);
@@ -74,11 +75,75 @@ abstract class Page {
     }
 
     protected function checkPermissions($context) {
-        return true;
+        return defined('SUPER_USER') && SUPER_USER;
     }
 
     protected function getValidContexts() {
         return ['project', 'global', 'control_center'];
+    }
+
+    protected function getCsrfTokenInput() {
+        if (class_exists('\System') && method_exists('\System', 'getCsrfToken')) {
+            return RCView::hidden([
+                'name' => 'redcap_csrf_token',
+                'value' => \System::getCsrfToken(),
+            ]);
+        }
+
+        return '';
+    }
+
+    protected function checkCsrfToken() {
+        /* REDCap core considers External Module pages exempt from usual CSRF checks
+         * See: checkCsrfToken in Classes/System.php
+         */
+        if (!empty($_POST['redcap_csrf_token']) && is_string($_POST['redcap_csrf_token'])) {
+            // below function call is void but calls exit on failure
+            \System::forceCsrfTokenCheck($_POST['redcap_csrf_token']);
+            return true;
+        }
+
+        return false;
+    }
+
+    protected function getSafeReturnUrl($url) {
+        if (!is_string($url) || $url === '') {
+            return null;
+        }
+
+        // Reject control characters (including CR/LF and NUL) and backslashes.
+        if (preg_match('/[\x00-\x1F\x7F\\\\]/', $url) === 1) {
+            return null;
+        }
+
+        // Allow same-origin relative paths starting with a single '/'.
+        if (strpos($url, '/') === 0 && strpos($url, '//') !== 0) {
+            return $url;
+        }
+
+        // Allow absolute URLs strictly matching APP_PATH_WEBROOT_FULL scheme + host (+ port).
+        if (defined('APP_PATH_WEBROOT_FULL')) {
+            $target = parse_url($url);
+            $base = parse_url(APP_PATH_WEBROOT_FULL);
+            if (
+                is_array($target) &&
+                is_array($base) &&
+                !empty($target['scheme']) &&
+                !empty($target['host']) &&
+                !empty($base['scheme']) &&
+                !empty($base['host']) &&
+                empty($target['user']) &&
+                empty($target['pass']) &&
+                in_array(strtolower($target['scheme']), ['http', 'https'], true) &&
+                strtolower($target['scheme']) === strtolower($base['scheme']) &&
+                strtolower($target['host']) === strtolower($base['host']) &&
+                ($target['port'] ?? null) === ($base['port'] ?? null)
+            ) {
+                return $url;
+            }
+        }
+
+        return null;
     }
 
     /**

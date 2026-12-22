@@ -105,12 +105,14 @@ class EntityDB {
 
         $rows['id'] .= ' AUTO_INCREMENT';
 
-        if ($reset) {
-            db_query('DROP TABLE IF EXISTS `redcap_entity_' . $entity_type . '`');
+        $escaped_entity_type = db_escape($entity_type);
+
+        if ($reset_table) {
+            db_query('DROP TABLE IF EXISTS `redcap_entity_' . $escaped_entity_type . '`');
         }
 
         $sql = '
-            CREATE TABLE IF NOT EXISTS `redcap_entity_' . $entity_type . '`
+            CREATE TABLE IF NOT EXISTS `redcap_entity_' . $escaped_entity_type . '`
             (' . implode(', ', $rows) . ', PRIMARY KEY (id))
             COLLATE utf8_unicode_ci';
 
