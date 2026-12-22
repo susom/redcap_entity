@@ -82,28 +82,31 @@ abstract class Page {
         return ['project', 'global', 'control_center'];
     }
 
-    protected function getCsrfTokenInput() {
-        if (class_exists('\System') && method_exists('\System', 'getCsrfToken')) {
-            return RCView::hidden([
-                'name' => 'redcap_csrf_token',
-                'value' => \System::getCsrfToken(),
-            ]);
+    protected function getEntityCsrfToken() {
+        if (empty($_SESSION['redcap_entity_csrf_token']) || !is_string($_SESSION['redcap_entity_csrf_token'])) {
+            $_SESSION['redcap_entity_csrf_token'] = bin2hex(random_bytes(32));
         }
 
-        return '';
+        return $_SESSION['redcap_entity_csrf_token'];
+    }
+
+    protected function getCsrfTokenInput() {
+        return RCView::hidden([
+            'name' => 'redcap_entity_csrf_token',
+            'value' => $this->getEntityCsrfToken(),
+        ]);
     }
 
     protected function checkCsrfToken() {
-        /* REDCap core considers External Module pages exempt from usual CSRF checks
-         * See: checkCsrfToken in Classes/System.php
-         */
-        if (!empty($_POST['redcap_csrf_token']) && is_string($_POST['redcap_csrf_token'])) {
-            // below function call is void but calls exit on failure
-            \System::forceCsrfTokenCheck($_POST['redcap_csrf_token']);
-            return true;
+        // Use a module-owned session token because REDCap 17.6.7+ rotates and unsets
+        // $_POST['redcap_csrf_token'] / $_GET['redcap_csrf_token'] before EM pages run.
+        $submitted = $_POST['redcap_entity_csrf_token'] ?? '';
+        $expected = $_SESSION['redcap_entity_csrf_token'] ?? '';
+        if (!is_string($submitted) || $submitted === '' || !is_string($expected) || $expected === '') {
+            return false;
         }
 
-        return false;
+        return hash_equals($expected, $submitted);
     }
 
     protected function getSafeReturnUrl($url) {
