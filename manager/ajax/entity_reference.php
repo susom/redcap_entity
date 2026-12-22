@@ -15,7 +15,7 @@ if (!$info = $factory->getEntityTypeInfo($_GET['entity_type'])) {
 
 $is_super_user = defined('SUPER_USER') && SUPER_USER;
 if (!$is_super_user) {
-    if (!defined('USERID') || empty(USERID) || !defined('PROJECT_ID') || empty($info['special_keys']['project'])) {
+    if (!defined('USERID') || empty(USERID) || USERID === '[survey respondent]' || !defined('PROJECT_ID')) {
         http_response_code(403);
         echo json_encode(['results' => [], 'more' => false]);
         exit;
@@ -31,6 +31,28 @@ if (!$is_super_user) {
         http_response_code(403);
         echo json_encode(['results' => [], 'more' => false]);
         exit;
+    }
+
+    // Project-owned types are scoped to PROJECT_ID below.
+    // Non-project-scoped types fail closed unless they explicitly opt in via
+    // public static canReferenceInProject($project_id, $user_id, $info) returning true,
+    // or 'shared_reference' => true on the entity type definition.
+    if (empty($info['special_keys']['project'])) {
+        $allowed = false;
+        $entity_class = (!empty($info['class']) && is_string($info['class'])) ? $info['class'] : '';
+        if ($entity_class !== '' && class_exists($entity_class) && method_exists($entity_class, 'canReferenceInProject')) {
+            $ref = new \ReflectionMethod($entity_class, 'canReferenceInProject');
+            if ($ref->isPublic() && $ref->isStatic()) {
+                $allowed = ($entity_class::canReferenceInProject(PROJECT_ID, USERID, $info) === true);
+            }
+        } elseif (($info['shared_reference'] ?? false) === true) {
+            $allowed = true;
+        }
+        if (!$allowed) {
+            http_response_code(403);
+            echo json_encode(['results' => [], 'more' => false]);
+            exit;
+        }
     }
 }
 

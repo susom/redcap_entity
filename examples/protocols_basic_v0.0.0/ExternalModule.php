@@ -20,6 +20,7 @@ class ExternalModule extends AbstractExternalModule {
             'label' => 'Study site',
             'label_plural' => 'Study sites',
             'icon' => 'home_pencil',
+            'shared_reference' => true,
             'properties' => [
                 'name' => [
                     'name' => 'Name',
